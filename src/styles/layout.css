@@ -79,6 +79,57 @@ app-shell {
   font-variant-numeric: tabular-nums;
 }
 
+.budget-covered {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-covered-header {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.budget-covered-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-primary);
+}
+
+.budget-covered-title app-icon {
+  display: inline-flex;
+}
+
+.budget-covered-total {
+  color: var(--color-text-muted);
+}
+
+.budget-covered-list {
+  margin-top: var(--space-1);
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+.budget-covered-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-block: 2px;
+}
+
+.budget-covered-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .segmented {
   display: inline-flex;
   border: 1px solid var(--color-border);

@@ -75,8 +75,17 @@ export class DashboardView extends HTMLElement {
             <button type="button" data-view="split" aria-pressed="false">Split</button>
           </div>
         </div>
-        <div class="chart-card combined-breakdown">
-          <pie-chart class="expense-pie"></pie-chart>
+        <div class="combined-breakdown">
+          <div class="chart-card">
+            <pie-chart class="expense-pie"></pie-chart>
+          </div>
+          <div class="budget-covered combined-covered">
+            <div class="budget-covered-header">
+              <span class="budget-covered-title"><app-icon name="wallet"></app-icon>Covered by budgets</span>
+              <span class="budget-covered-total"></span>
+            </div>
+            <ul class="budget-covered-list"></ul>
+          </div>
         </div>
         <div class="split-breakdown" hidden>
           <div class="split-breakdown-part">
@@ -84,11 +93,25 @@ export class DashboardView extends HTMLElement {
             <div class="chart-card">
               <pie-chart class="recurring-pie"></pie-chart>
             </div>
+            <div class="budget-covered recurring-covered">
+              <div class="budget-covered-header">
+                <span class="budget-covered-title"><app-icon name="wallet"></app-icon>Covered by budgets</span>
+                <span class="budget-covered-total"></span>
+              </div>
+              <ul class="budget-covered-list"></ul>
+            </div>
           </div>
           <div class="split-breakdown-part">
             <h3>One-time <span class="split-total onetime-breakdown-total"></span></h3>
             <div class="chart-card">
               <pie-chart class="onetime-pie"></pie-chart>
+            </div>
+            <div class="budget-covered onetime-covered">
+              <div class="budget-covered-header">
+                <span class="budget-covered-title"><app-icon name="wallet"></app-icon>Covered by budgets</span>
+                <span class="budget-covered-total"></span>
+              </div>
+              <ul class="budget-covered-list"></ul>
             </div>
           </div>
         </div>
@@ -182,7 +205,7 @@ export class DashboardView extends HTMLElement {
   }
 
   private update(): void {
-    const { transactions, categories, selectedMonth } = appStore.getState();
+    const { transactions, categories, budgets, selectedMonth } = appStore.getState();
     const inMonth = occurrencesForMonth(transactions, selectedMonth).map((o) => ({
       ...o.transaction,
       amount: o.displayAmount,
@@ -251,6 +274,56 @@ export class DashboardView extends HTMLElement {
     );
     this.querySelector('.recurring-breakdown-total')!.textContent = formatCents(recurringExpense);
     this.querySelector('.onetime-breakdown-total')!.textContent = formatCents(oneTimeExpense);
+
+    // Spending paid out of a budget is left out of the pies and tiles above (it draws down the
+    // budget's balance, not this month's income), so list it alongside each chart instead.
+    const budgetExpenses = inMonth.filter((t) => t.type === 'expense' && t.budgetId !== null);
+    const budgetNames = new Map(budgets.map((b) => [b.id, b.name]));
+    this.renderBudgetCovered('.combined-covered', budgetExpenses, budgetNames);
+    this.renderBudgetCovered(
+      '.recurring-covered',
+      budgetExpenses.filter((t) => t.recurrence !== null),
+      budgetNames,
+    );
+    this.renderBudgetCovered(
+      '.onetime-covered',
+      budgetExpenses.filter((t) => t.recurrence === null),
+      budgetNames,
+    );
+  }
+
+  /** Fills a "Covered by budgets" block with the total and a per-budget breakdown, largest first. */
+  private renderBudgetCovered(
+    selector: string,
+    expenses: { budgetId: string | null; amount: number }[],
+    budgetNames: Map<string, string>,
+  ): void {
+    const byBudget = new Map<string, number>();
+    for (const t of expenses) {
+      // A deleted budget's spending is grouped under one "Deleted budget" line.
+      const name = budgetNames.get(t.budgetId!) ?? 'Deleted budget';
+      byBudget.set(name, (byBudget.get(name) ?? 0) + t.amount);
+    }
+    const total = expenses.reduce((s, t) => s + t.amount, 0);
+
+    const block = this.querySelector(selector)!;
+    block.querySelector('.budget-covered-total')!.textContent = formatCents(total);
+    const list = block.querySelector('.budget-covered-list')!;
+    list.replaceChildren(
+      ...[...byBudget.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, amount]) => {
+          const li = document.createElement('li');
+          const nameEl = document.createElement('span');
+          nameEl.className = 'budget-covered-name';
+          nameEl.textContent = name;
+          const amountEl = document.createElement('span');
+          amountEl.className = 'budget-covered-amount';
+          amountEl.textContent = formatCents(amount);
+          li.append(nameEl, amountEl);
+          return li;
+        }),
+    );
   }
 }
 
