@@ -631,4 +631,99 @@ describe('dashboard-view expense breakdown views', () => {
     expect(stat(el, 'onetime-breakdown-total')).toBe('$0.00');
     expect(await legend(el, '.onetime-pie')).toEqual([]);
   });
+
+  /** "Name amount" rows of a "Covered by budgets" block. */
+  function coveredRows(el: HTMLElement, selector: string): string[] {
+    return [...el.querySelectorAll(`${selector} .budget-covered-list li`)].map(
+      (li) =>
+        `${li.querySelector('.budget-covered-name')!.textContent} ${li.querySelector('.budget-covered-amount')!.textContent}`,
+    );
+  }
+
+  function coveredTotal(el: HTMLElement, selector: string): string {
+    return el.querySelector(`${selector} .budget-covered-total`)!.textContent!;
+  }
+
+  function seedBudgetSpending(): void {
+    appStore.setState({
+      categories,
+      budgets: [
+        makeBudget({ id: 'b1', name: 'Vacation Fund' }),
+        makeBudget({ id: 'b2', name: 'Car Insurance' }),
+      ],
+      transactions: [
+        makeTransaction({ id: 'groceries', categoryId: 'food', amount: 8000 }),
+        makeTransaction({ id: 'flight', categoryId: 'food', amount: 30000, budgetId: 'b1' }),
+        makeTransaction({ id: 'hotel', categoryId: 'food', amount: 12000, budgetId: 'b1' }),
+        // Yearly 120,000 shows at its monthly-equivalent 10,000.
+        makeTransaction({ id: 'ins', amount: 120000, budgetId: 'b2', recurrence: 'yearly' }),
+        makeTransaction({ id: 'ghost', amount: 500, budgetId: 'gone' }),
+        // Fills and withdrawals move money in and out of budgets; they aren't spending.
+        makeTransaction({ id: 'fill', type: 'allocation', amount: 99900, budgetId: 'b1' }),
+        makeTransaction({ id: 'out', type: 'withdrawal', amount: 7700, budgetId: 'b1' }),
+      ],
+    });
+  }
+
+  it('lists budget-paid spending under the combined chart, per budget, largest first', () => {
+    seedBudgetSpending();
+    const el = mount();
+    expect(coveredTotal(el, '.combined-covered')).toBe('$525.00');
+    expect(coveredRows(el, '.combined-covered')).toEqual([
+      'Vacation Fund $420.00',
+      'Car Insurance $100.00',
+      'Deleted budget $5.00',
+    ]);
+  });
+
+  it('keeps budget-paid spending out of the pie and expense tiles', async () => {
+    seedBudgetSpending();
+    const el = mount();
+    expect(await legend(el, '.expense-pie')).toEqual(['Food — $80.00 (100%)']);
+    expect(stat(el, 'onetime-expense-stat')).toBe('$80.00');
+    expect(stat(el, 'recurring-expense-stat')).toBe('$0.00');
+  });
+
+  it('splits budget-paid spending into recurring and one-time in the split view', () => {
+    seedBudgetSpending();
+    const el = mount();
+    toggle(el, 'split').click();
+    expect(coveredTotal(el, '.recurring-covered')).toBe('$100.00');
+    expect(coveredRows(el, '.recurring-covered')).toEqual(['Car Insurance $100.00']);
+    expect(coveredTotal(el, '.onetime-covered')).toBe('$425.00');
+    expect(coveredRows(el, '.onetime-covered')).toEqual([
+      'Vacation Fund $420.00',
+      'Deleted budget $5.00',
+    ]);
+  });
+
+  it('shows $0.00 with no rows when nothing was paid from a budget', () => {
+    appStore.setState({
+      categories,
+      transactions: [makeTransaction({ id: 'groceries', categoryId: 'food', amount: 8000 })],
+    });
+    const el = mount();
+    for (const selector of ['.combined-covered', '.recurring-covered', '.onetime-covered']) {
+      expect(coveredTotal(el, selector)).toBe('$0.00');
+      expect(coveredRows(el, selector)).toEqual([]);
+    }
+  });
+
+  it('only counts budget-paid spending from the selected month', () => {
+    seedBudgetSpending();
+    const el = mount();
+    appStore.setState({ selectedMonth: startOfMonth(new Date(2026, 5, 15).getTime()) });
+    expect(coveredTotal(el, '.combined-covered')).toBe('$0.00');
+    expect(coveredRows(el, '.combined-covered')).toEqual([]);
+  });
+
+  it('shows budget names as text, not markup', () => {
+    appStore.setState({
+      budgets: [makeBudget({ id: 'b1', name: '<img src=x>' })],
+      transactions: [makeTransaction({ amount: 1000, budgetId: 'b1' })],
+    });
+    const el = mount();
+    expect(el.querySelector('.combined-covered img')).toBeNull();
+    expect(coveredRows(el, '.combined-covered')).toEqual(['<img src=x> $10.00']);
+  });
 });
