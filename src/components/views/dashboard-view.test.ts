@@ -727,3 +727,47 @@ describe('dashboard-view expense breakdown views', () => {
     expect(coveredRows(el, '.combined-covered')).toEqual(['<img src=x> $10.00']);
   });
 });
+
+describe('dashboard-view all spending pie', () => {
+  const categories = [
+    { id: 'food', name: 'Food', parentId: null, color: '#1e8e3e', createdAt: 0 },
+    { id: 'travel', name: 'Travel', parentId: null, color: '#e8710a', createdAt: 0 },
+  ];
+
+  async function legend(el: HTMLElement): Promise<string[]> {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const pie = el.querySelector('.all-spending-pie')!;
+    return [...pie.shadowRoot!.querySelectorAll('.legend-name')].map((n) => n.textContent!);
+  }
+
+  it('includes budget-paid spending in its category and totals all expenses', async () => {
+    appStore.setState({
+      categories,
+      budgets: [makeBudget({ id: 'b1' })],
+      transactions: [
+        makeTransaction({ id: 'a', categoryId: 'food', amount: 1000 }),
+        makeTransaction({ id: 'b', categoryId: 'food', amount: 3000, budgetId: 'b1' }),
+        makeTransaction({ id: 'c', categoryId: 'travel', amount: 6000, budgetId: 'b1' }),
+        makeTransaction({ id: 'fill', type: 'allocation', amount: 50000, budgetId: 'b1' }),
+        makeTransaction({ id: 'pay', type: 'income', amount: 90000 }),
+      ],
+    });
+    const el = mount();
+    expect(stat(el, 'all-spending-total')).toBe('$100.00');
+    expect(await legend(el)).toEqual([
+      'Travel — $60.00 (60%) · $60.00 from budgets',
+      'Food — $40.00 (40%) · $30.00 from budgets',
+    ]);
+  });
+
+  it('matches the expense breakdown when nothing was paid from a budget', async () => {
+    appStore.setState({
+      categories,
+      transactions: [makeTransaction({ categoryId: 'food', amount: 1000 })],
+    });
+    const el = mount();
+    expect(stat(el, 'all-spending-total')).toBe('$10.00');
+    expect(await legend(el)).toEqual(['Food — $10.00 (100%)']);
+  });
+});
+

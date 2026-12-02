@@ -5,6 +5,10 @@ import type { CategoryGroupSlice, CategorySubSlice } from './chart-utils';
 
 interface SliceArc {
   data: CategorySubSlice;
+  /** True for the part of a slice paid from a budget, drawn with stripes. */
+  striped: boolean;
+  /** This arc's own amount: the whole slice, or its income-paid or budget-paid part. */
+  amount: number;
   categoryName: string;
   startAngle: number;
   endAngle: number;
@@ -61,15 +65,26 @@ export class PieChart extends ChartBase {
       const categoryMidAngle = categoryStart + categorySpan / 2;
       let sliceStart = categoryStart;
       for (const slice of group.slices) {
-        const sliceSpan = group.total > 0 ? (slice.total / group.total) * categorySpan : 0;
-        arcs.push({
-          data: slice,
-          categoryName: group.categoryName,
-          startAngle: sliceStart,
-          endAngle: sliceStart + sliceSpan,
-          categoryMidAngle,
-        });
-        sliceStart += sliceSpan;
+        // A slice partly paid from a budget is drawn as two adjacent arcs — income-paid then
+        // budget-paid (striped) — so it still reads as one subcategory within its category.
+        const budgetPart = Math.min(slice.budgetTotal ?? 0, slice.total);
+        const parts = [
+          { amount: slice.total - budgetPart, striped: false },
+          { amount: budgetPart, striped: true },
+        ].filter((p) => p.amount > 0);
+        for (const part of parts) {
+          const span = group.total > 0 ? (part.amount / group.total) * categorySpan : 0;
+          arcs.push({
+            data: slice,
+            striped: part.striped,
+            amount: part.amount,
+            categoryName: group.categoryName,
+            startAngle: sliceStart,
+            endAngle: sliceStart + span,
+            categoryMidAngle,
+          });
+          sliceStart += span;
+        }
       }
       angle = categoryStart + categorySpan + categoryGap;
     }
@@ -84,8 +99,11 @@ export class PieChart extends ChartBase {
     this.setGroupedLegend(
       this._data.map((group) => {
         const pct = total > 0 ? Math.round((group.total / total) * 100) : 0;
+        const fromBudgets = group.budgetTotal
+          ? ` · ${formatCents(group.budgetTotal)} from budgets`
+          : '';
         return {
-          label: `${group.categoryName} — ${formatCents(group.total)} (${pct}%)`,
+          label: `${group.categoryName} — ${formatCents(group.total)} (${pct}%)${fromBudgets}`,
           color: group.color,
           children:
             group.slices.length > 1
@@ -98,6 +116,28 @@ export class PieChart extends ChartBase {
       }),
     );
 
+    // One diagonal-stripe pattern per color used by a budget-paid arc: the slice's own color with
+    // surface-colored stripes over it, so it keeps its category hue.
+    const stripeColors = [...new Set(arcs.filter((a) => a.striped).map((a) => a.data.color))];
+    const patternId = new Map(stripeColors.map((c, i) => [c, `budget-stripes-${i}`]));
+    const defs = svg.insert('defs', ':first-child');
+    for (const [color, id] of patternId) {
+      const pattern = defs
+        .append('pattern')
+        .attr('id', id)
+        .attr('patternUnits', 'userSpaceOnUse')
+        .attr('width', 8)
+        .attr('height', 8)
+        .attr('patternTransform', 'rotate(45)');
+      pattern.append('rect').attr('width', 8).attr('height', 8).attr('fill', color);
+      pattern
+        .append('rect')
+        .attr('width', 3)
+        .attr('height', 8)
+        .attr('fill', 'var(--color-surface)')
+        .attr('opacity', 0.6);
+    }
+
     g.selectAll('path')
       .data(arcs)
       .join('path')
@@ -108,18 +148,21 @@ export class PieChart extends ChartBase {
         const y = -Math.cos(d.categoryMidAngle) * explodeOffset;
         return `translate(${x.toFixed(2)}, ${y.toFixed(2)})`;
       })
-      .attr('fill', (d) => d.data.color)
+      .attr('fill', (d) => (d.striped ? `url(#${patternId.get(d.data.color)})` : d.data.color))
+      .attr('data-striped', (d) => (d.striped ? 'true' : null))
       .attr('stroke', 'var(--color-surface)')
       .attr('stroke-width', 2)
       .style('cursor', 'pointer')
       .on('pointermove', (event: PointerEvent, d) => {
-        const pct = total > 0 ? Math.round((d.data.total / total) * 100) : 0;
+        const pct = total > 0 ? Math.round((d.amount / total) * 100) : 0;
         const heading =
           d.categoryName === d.data.label ? d.data.label : `${d.categoryName} · ${d.data.label}`;
+        // Only name the source when the slice is split between income and a budget.
+        const source = d.striped ? 'Paid from budgets: ' : d.data.budgetTotal ? 'Paid from income: ' : '';
         this.showTooltip(
           event.clientX,
           event.clientY,
-          `<strong>${heading}</strong><br>${formatCents(d.data.total)} (${pct}%)`,
+          `<strong>${heading}</strong><br>${source}${formatCents(d.amount)} (${pct}%)`,
         );
       })
       .on('pointerleave', () => this.hideTooltip());
