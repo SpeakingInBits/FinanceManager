@@ -2,7 +2,10 @@ import { appStore } from '@/state/app-store';
 import { formatCents } from '@/utils/currency';
 import { startOfMonth } from '@/utils/date';
 import { occurrencesForMonth } from '@/utils/recurrence';
-import { categoryBreakdownBySubcategory } from '@/charts/chart-utils';
+import {
+  categoryBreakdownBySubcategory,
+  expenseBreakdownWithBudgets,
+} from '@/charts/chart-utils';
 import { AppEvents, type BudgetDeleteDetail } from '@/state/events';
 import type { PieChart } from '@/charts/pie-chart';
 import type { ModalDialog } from '@/components/shared/modal-dialog';
@@ -114,6 +117,17 @@ export class DashboardView extends HTMLElement {
               <ul class="budget-covered-list"></ul>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="view-header">
+          <h2>All spending</h2>
+          <span class="split-total all-spending-total"></span>
+        </div>
+        <p class="stripe-key"><span class="stripe-swatch" aria-hidden="true"></span>Striped: paid from a budget</p>
+        <div class="chart-card">
+          <pie-chart class="all-spending-pie"></pie-chart>
         </div>
       </section>
 
@@ -274,6 +288,14 @@ export class DashboardView extends HTMLElement {
     );
     this.querySelector('.recurring-breakdown-total')!.textContent = formatCents(recurringExpense);
     this.querySelector('.onetime-breakdown-total')!.textContent = formatCents(oneTimeExpense);
+
+    // The All spending pie counts every expense, whether paid from income or from a budget, with
+    // each budget-paid part striped inside its own category's slice.
+    const allSpendingPie = this.querySelector('.all-spending-pie') as PieChart;
+    allSpendingPie.data = expenseBreakdownWithBudgets(inMonth, categories);
+    this.querySelector('.all-spending-total')!.textContent = formatCents(
+      inMonth.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
+    );
 
     // Spending paid out of a budget is left out of the pies and tiles above (it draws down the
     // budget's balance, not this month's income), so list it alongside each chart instead.

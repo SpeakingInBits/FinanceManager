@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { categoryBreakdown, categoryBreakdownBySubcategory, buildSankeyGraph } from './chart-utils';
+import {
+  categoryBreakdown,
+  categoryBreakdownBySubcategory,
+  buildSankeyGraph,
+  expenseBreakdownWithBudgets,
+} from './chart-utils';
 import type { Transaction } from '@/models/transaction';
 import type { Category } from '@/models/category';
 import type { Budget } from '@/models/budget';
@@ -368,5 +373,68 @@ describe('buildSankeyGraph withdrawals', () => {
     );
     expect(graph.nodes.map((n) => n.name)).toEqual(['Total']);
     expect(graph.links).toEqual([]);
+  });
+});
+
+describe('expenseBreakdownWithBudgets', () => {
+  const categories = [
+    makeCategory({ id: 'food', name: 'Food' }),
+    makeCategory({ id: 'groceries', name: 'Groceries', parentId: 'food' }),
+    makeCategory({ id: 'travel', name: 'Travel' }),
+  ];
+
+  it('keeps budget-paid spending in its own category slice and reports the budget-paid part', () => {
+    const groups = expenseBreakdownWithBudgets(
+      [
+        makeTransaction({ id: 'a', categoryId: 'food', amount: 1000 }),
+        makeTransaction({ id: 'b', categoryId: 'food', amount: 3000, budgetId: 'b1' }),
+        makeTransaction({ id: 'c', categoryId: 'travel', amount: 2000, budgetId: 'b2' }),
+      ],
+      categories,
+    );
+    expect(groups.map((g) => [g.categoryName, g.total, g.budgetTotal])).toEqual([
+      ['Food', 4000, 3000],
+      ['Travel', 2000, 2000],
+    ]);
+    expect(groups[0]!.slices).toHaveLength(1);
+    expect(groups[0]!.slices[0]!.budgetTotal).toBe(3000);
+  });
+
+  it('tracks the budget-paid part per subcategory', () => {
+    const [food] = expenseBreakdownWithBudgets(
+      [
+        makeTransaction({ id: 'a', categoryId: 'food', subcategoryId: 'groceries', amount: 500, budgetId: 'b1' }),
+        makeTransaction({ id: 'b', categoryId: 'food', subcategoryId: 'groceries', amount: 1500 }),
+        makeTransaction({ id: 'c', categoryId: 'food', amount: 800 }),
+      ],
+      categories,
+    );
+    expect(food!.budgetTotal).toBe(500);
+    expect(food!.slices.map((s) => [s.label, s.total, s.budgetTotal])).toEqual([
+      ['Groceries', 2000, 500],
+      ['Other', 800, undefined],
+    ]);
+  });
+
+  it('leaves budgetTotal unset when nothing was paid from a budget', () => {
+    const [food] = expenseBreakdownWithBudgets(
+      [makeTransaction({ categoryId: 'food', amount: 1000 })],
+      categories,
+    );
+    expect(food!.budgetTotal).toBeUndefined();
+    expect(food!.slices[0]!.budgetTotal).toBeUndefined();
+  });
+
+  it('ignores income, fills and withdrawals', () => {
+    const groups = expenseBreakdownWithBudgets(
+      [
+        makeTransaction({ id: 'a', type: 'income', categoryId: 'food', amount: 9000 }),
+        makeTransaction({ id: 'b', type: 'allocation', categoryId: null, amount: 9000, budgetId: 'b1' }),
+        makeTransaction({ id: 'c', type: 'withdrawal', categoryId: null, amount: 9000, budgetId: 'b1' }),
+        makeTransaction({ id: 'd', categoryId: 'food', amount: 1000 }),
+      ],
+      categories,
+    );
+    expect(groups.map((g) => [g.categoryName, g.total])).toEqual([['Food', 1000]]);
   });
 });

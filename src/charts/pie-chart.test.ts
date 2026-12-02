@@ -286,3 +286,53 @@ describe('pie-chart slice colors', () => {
     expect(fills).toEqual(['#e91e63', '#00bcd4', '#2f6fed', '#ff9800']);
   });
 });
+
+describe('pie-chart budget stripes', () => {
+  function paths(el: PieChart): SVGPathElement[] {
+    return [...el.shadowRoot!.querySelectorAll('path')];
+  }
+
+  it('draws a partly budget-paid slice as a solid arc then a striped arc', async () => {
+    const el = mount();
+    el.data = [
+      group({ total: 1000, budgetTotal: 400, slices: [subSlice({ total: 1000, budgetTotal: 400, color: '#00ff00' })] }),
+    ];
+    await nextFrame();
+    const [solid, striped] = paths(el) as [SVGPathElement, SVGPathElement];
+    expect(paths(el)).toHaveLength(2);
+    expect(solid.getAttribute('fill')).toBe('#00ff00');
+    expect(solid.hasAttribute('data-striped')).toBe(false);
+    expect(striped.getAttribute('data-striped')).toBe('true');
+    const patternId = striped.getAttribute('fill')!.match(/^url\(#(.+)\)$/)![1];
+    const pattern = el.shadowRoot!.querySelector(`pattern#${patternId}`)!;
+    expect(pattern.querySelector('rect')!.getAttribute('fill')).toBe('#00ff00');
+  });
+
+  it('draws a fully budget-paid slice as a single striped arc', async () => {
+    const el = mount();
+    el.data = [group({ budgetTotal: 1000, slices: [subSlice({ total: 1000, budgetTotal: 1000 })] })];
+    await nextFrame();
+    expect(paths(el)).toHaveLength(1);
+    expect(paths(el)[0]!.getAttribute('data-striped')).toBe('true');
+  });
+
+  it('adds no stripes or patterns when nothing was paid from a budget', async () => {
+    const el = mount();
+    el.data = [group()];
+    await nextFrame();
+    expect(el.shadowRoot!.querySelectorAll('[data-striped]')).toHaveLength(0);
+    expect(el.shadowRoot!.querySelectorAll('pattern')).toHaveLength(0);
+  });
+
+  it('notes the budget-paid amount in the category legend label', async () => {
+    const el = mount();
+    el.data = [
+      group({ total: 1000, budgetTotal: 400, slices: [subSlice({ total: 1000, budgetTotal: 400 })] }),
+    ];
+    await nextFrame();
+    expect(el.shadowRoot!.querySelector('.legend-name')!.textContent).toBe(
+      'Food — $10.00 (100%) · $4.00 from budgets',
+    );
+  });
+});
+

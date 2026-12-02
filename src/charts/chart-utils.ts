@@ -180,6 +180,8 @@ export interface CategorySubSlice {
   label: string;
   total: number;
   color: string;
+  /** Part of `total` paid from a budget rather than general income; drawn striped. Unset = none. */
+  budgetTotal?: number;
 }
 
 export interface CategoryGroupSlice {
@@ -187,6 +189,8 @@ export interface CategoryGroupSlice {
   categoryName: string;
   color: string;
   total: number;
+  /** Part of `total` paid from a budget rather than general income. Unset = none. */
+  budgetTotal?: number;
   /** One slice per subcategory in use, plus an "Other" bucket for direct (no-subcategory)
    * transactions when subcategories are also in use; a single slice (no split) otherwise. */
   slices: CategorySubSlice[];
@@ -250,4 +254,31 @@ export function categoryBreakdownBySubcategory(
   }
 
   return groups.sort((a, b) => b.total - a.total);
+}
+
+/**
+ * Breakdown of all expense — paid from general income or from a budget — by category and
+ * subcategory. Budget-paid spending stays in its own category's slice, with the budget-paid part
+ * reported as `budgetTotal` on each slice and group so the chart can draw it differently.
+ */
+export function expenseBreakdownWithBudgets(
+  transactions: Transaction[],
+  categories: Category[],
+): CategoryGroupSlice[] {
+  const expenses = transactions.filter((t) => t.type === 'expense');
+  const budgetBySlice = new Map<string, number>();
+  for (const t of expenses) {
+    if (t.budgetId === null) continue;
+    const key = `${t.categoryId ?? 'uncategorized'}:${t.subcategoryId ?? 'none'}`;
+    budgetBySlice.set(key, (budgetBySlice.get(key) ?? 0) + t.amount);
+  }
+
+  return categoryBreakdownBySubcategory(expenses, categories, 'expense').map((group) => {
+    const slices = group.slices.map((slice) => {
+      const budgetTotal = budgetBySlice.get(slice.key);
+      return budgetTotal ? { ...slice, budgetTotal } : slice;
+    });
+    const budgetTotal = slices.reduce((sum, s) => sum + (s.budgetTotal ?? 0), 0);
+    return budgetTotal > 0 ? { ...group, slices, budgetTotal } : { ...group, slices };
+  });
 }
